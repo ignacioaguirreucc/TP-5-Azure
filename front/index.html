@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -23,7 +24,7 @@
             margin: 0 auto;
             background: white;
             border-radius: 20px;
-            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
             overflow: hidden;
         }
 
@@ -72,7 +73,8 @@
             font-weight: 500;
         }
 
-        .form-group input, .form-group textarea {
+        .form-group input,
+        .form-group textarea {
             width: 100%;
             padding: 12px 15px;
             border: 2px solid #ddd;
@@ -81,7 +83,8 @@
             transition: border-color 0.3s;
         }
 
-        .form-group input:focus, .form-group textarea:focus {
+        .form-group input:focus,
+        .form-group textarea:focus {
             outline: none;
             border-color: #4CAF50;
         }
@@ -119,6 +122,38 @@
             box-shadow: 0 5px 15px rgba(33, 150, 243, 0.4);
         }
 
+        .btn-secondary {
+            background: linear-gradient(45deg, #757575, #616161);
+        }
+
+        .btn-secondary:hover {
+            box-shadow: 0 5px 15px rgba(117, 117, 117, 0.4);
+        }
+
+        .btn-warning {
+            background: linear-gradient(45deg, #FF9800, #F57C00);
+        }
+
+        .btn-warning:hover {
+            box-shadow: 0 5px 15px rgba(255, 152, 0, 0.4);
+        }
+
+        .search-container {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .edit-mode {
+            background: #fff9e6 !important;
+            border-left: 4px solid #FF9800 !important;
+        }
+
+        .task-item.vencida {
+            background: #ffebee !important;
+            border-left: 4px solid #f44336 !important;
+        }
+
         .tasks-section h3 {
             color: #333;
             margin-bottom: 20px;
@@ -137,7 +172,7 @@
 
         .task-item:hover {
             transform: translateY(-2px);
-            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
         }
 
         .task-item.completed {
@@ -236,8 +271,15 @@
         }
 
         @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(20px); }
-            to { opacity: 1; transform: translateY(0); }
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
         }
 
         .task-item {
@@ -245,6 +287,7 @@
         }
     </style>
 </head>
+
 <body>
     <div class="container">
         <div class="header">
@@ -269,6 +312,38 @@
                 </div>
             </div>
 
+            <!-- Barra de búsqueda -->
+            <div class="form-section">
+                <h3>🔍 Buscar Tareas</h3>
+                <div class="search-container">
+                    <input type="text" id="searchInput" placeholder="Buscar por título o descripción..."
+                        style="width: calc(100% - 120px); display: inline-block;">
+                    <button onclick="buscarTareas()" class="btn"
+                        style="width: 100px; display: inline-block; margin-left: 10px;">Buscar</button>
+                </div>
+                <button onclick="limpiarBusqueda()" class="btn btn-secondary"
+                    style="margin-top: 10px; font-size: 14px; padding: 8px 15px;">Limpiar búsqueda</button>
+            </div>
+
+            <!-- Filtros Avanzados -->
+            <div class="form-section">
+                <h3>🎯 Filtros Rápidos</h3>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 15px;">
+                    <button onclick="filtrarPorPrioridad('alta')" class="btn"
+                        style="font-size: 14px; padding: 8px 15px;">🔴 Alta Prioridad</button>
+                    <button onclick="filtrarPorPrioridad('media')" class="btn"
+                        style="font-size: 14px; padding: 8px 15px;">🟡 Media Prioridad</button>
+                    <button onclick="filtrarPorPrioridad('baja')" class="btn"
+                        style="font-size: 14px; padding: 8px 15px;">🟢 Baja Prioridad</button>
+                    <button onclick="obtenerTareasVencidas()" class="btn btn-danger"
+                        style="font-size: 14px; padding: 8px 15px;">⏰ Vencidas</button>
+                    <button onclick="obtenerTareasProximas()" class="btn btn-warning"
+                        style="font-size: 14px; padding: 8px 15px;">📅 Próximas (7 días)</button>
+                    <button onclick="eliminarCompletadas()" class="btn btn-danger"
+                        style="font-size: 14px; padding: 8px 15px;">🗑️ Limpiar Completadas</button>
+                </div>
+            </div>
+
             <!-- Formulario para nueva tarea -->
             <div class="form-section">
                 <h3>✨ Nueva Tarea</h3>
@@ -279,9 +354,33 @@
                     </div>
                     <div class="form-group">
                         <label for="descripcion">Descripción</label>
-                        <textarea id="descripcion" name="descripcion" rows="3" placeholder="Detalles adicionales (opcional)"></textarea>
+                        <textarea id="descripcion" name="descripcion" rows="3"
+                            placeholder="Detalles adicionales (opcional)"></textarea>
                     </div>
-                    <button type="submit" class="btn">➕ Agregar Tarea</button>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px;">
+                        <div class="form-group">
+                            <label for="prioridad">Prioridad</label>
+                            <select id="prioridad" name="prioridad"
+                                style="width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 10px; font-size: 16px;">
+                                <option value="baja">🟢 Baja</option>
+                                <option value="media" selected>🟡 Media</option>
+                                <option value="alta">🔴 Alta</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="categoria">Categoría</label>
+                            <input type="text" id="categoria" name="categoria" placeholder="Ej: Trabajo, Personal"
+                                list="categoriasList"
+                                style="width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 10px; font-size: 16px;">
+                            <datalist id="categoriasList"></datalist>
+                        </div>
+                        <div class="form-group">
+                            <label for="fecha_limite">Fecha Límite</label>
+                            <input type="date" id="fecha_limite" name="fecha_limite"
+                                style="width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 10px; font-size: 16px;">
+                        </div>
+                    </div>
+                    <button type="submit" class="btn">➤ Agregar Tarea</button>
                 </form>
             </div>
 
@@ -309,7 +408,7 @@
         // Manejar formulario
         taskForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            
+
             const titulo = document.getElementById('titulo').value;
             const descripcion = document.getElementById('descripcion').value;
 
@@ -362,23 +461,38 @@
                 return;
             }
 
-            tasksList.innerHTML = tareas.map(tarea => `
-                <div class="task-item ${tarea.completada ? 'completed' : ''}">
+            const prioridadIconos = { 'alta': '🔴', 'media': '🟡', 'baja': '🟢' };
+            const prioridadTexto = { 'alta': 'Alta', 'media': 'Media', 'baja': 'Baja' };
+
+            tasksList.innerHTML = tareas.map(tarea => {
+                const prioridadIcono = prioridadIconos[tarea.prioridad] || '🟡';
+                const fechaLimite = tarea.fecha_limite ? new Date(tarea.fecha_limite) : null;
+                const hoy = new Date();
+                const esVencida = fechaLimite && fechaLimite < hoy && !tarea.completada;
+
+                return `
+                <div class="task-item ${tarea.completada ? 'completed' : ''} ${esVencida ? 'vencida' : ''}">
                     <div class="status-badge ${tarea.completada ? 'status-completed' : 'status-pending'}">
                         ${tarea.completada ? '✅ Completada' : '⏳ Pendiente'}
                     </div>
-                    <div class="task-title">${tarea.titulo}</div>
-                    <div class="task-description">${tarea.descripcion}</div>
+                    <div class="task-title">
+                        ${prioridadIcono} ${tarea.titulo}
+                        ${tarea.categoria ? `<span style="background: #e3f2fd; color: #1976d2; padding: 3px 8px; border-radius: 12px; font-size: 0.8em; margin-left: 10px;">📁 ${tarea.categoria}</span>` : ''}
+                    </div>
+                    <div class="task-description">${tarea.descripcion || ''}</div>
                     <div class="task-meta">
+                        ${prioridadIcono} Prioridad: ${prioridadTexto[tarea.prioridad] || 'Media'}<br>
                         Creada: ${new Date(tarea.fecha_creacion).toLocaleString()}
                         ${tarea.fecha_completada ? `<br>Completada: ${new Date(tarea.fecha_completada).toLocaleString()}` : ''}
+                        ${fechaLimite ? `<br><strong style="color: ${esVencida ? '#f44336' : '#4CAF50'}">📅 Fecha límite: ${fechaLimite.toLocaleDateString()} ${esVencida ? '(⚠️ Vencida)' : ''}</strong>` : ''}
                     </div>
                     <div class="task-actions">
-                        ${!tarea.completada ? `<button class="btn btn-success" onclick="completarTarea(${tarea.id})">✅ Completar</button>` : ''}
+                        ${!tarea.completada ? `<button class="btn btn-success" onclick="completarTarea(${tarea.id})">✅ Completar</button>` : `<button class="btn btn-warning" onclick="marcarPendiente(${tarea.id})">↩️ Pendiente</button>`}
+                        <button class="btn btn-secondary" onclick="editarTarea(${tarea.id}, '${tarea.titulo.replace(/'/g, "\\'")}', '${tarea.descripcion.replace(/'/g, "\\'")}')">✏️ Editar</button>
                         <button class="btn btn-danger" onclick="eliminarTarea(${tarea.id})">🗑 Eliminar</button>
                     </div>
                 </div>
-            `).join('');
+            `}).join('');
         }
 
         // Completar tarea
@@ -427,6 +541,200 @@
             completedTasksEl.textContent = completadas;
             pendingTasksEl.textContent = pendientes;
         }
+
+        // Marcar tarea como pendiente
+        async function marcarPendiente(id) {
+            try {
+                const response = await fetch(`${API_URL}/tareas/${id}/descompletar`, {
+                    method: 'PUT'
+                });
+
+                if (response.ok) {
+                    cargarTareas();
+                } else {
+                    alert('Error al marcar la tarea como pendiente');
+                }
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        // Editar tarea
+        let tareaEditandoId = null;
+
+        function editarTarea(id, tituloActual, descripcionActual) {
+            tareaEditandoId = id;
+            document.getElementById('titulo').value = tituloActual;
+            document.getElementById('descripcion').value = descripcionActual;
+
+            // Cambiar el botón del formulario
+            const submitBtn = taskForm.querySelector('button[type="submit"]');
+            submitBtn.textContent = '💾 Guardar Cambios';
+            submitBtn.style.background = 'linear-gradient(45deg, #FF9800, #F57C00)';
+
+            // Scroll al formulario
+            document.querySelector('.form-section:nth-of-type(2)').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        // Modificar el evento submit del formulario para soportar edición
+        taskForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const titulo = document.getElementById('titulo').value;
+            const descripcion = document.getElementById('descripcion').value;
+            const prioridad = document.getElementById('prioridad').value;
+            const categoria = document.getElementById('categoria').value;
+            const fecha_limite = document.getElementById('fecha_limite').value || null;
+
+            try {
+                let response;
+
+                if (tareaEditandoId) {
+                    // Actualizar tarea existente
+                    response = await fetch(`${API_URL}/tareas/${tareaEditandoId}`, {
+                        method: 'PUT',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ titulo, descripcion })
+                    });
+                } else {
+                    // Crear nueva tarea
+                    response = await fetch(`${API_URL}/tareas`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ titulo, descripcion, prioridad, categoria, fecha_limite })
+                    });
+                }
+
+                if (response.ok) {
+                    taskForm.reset();
+                    tareaEditandoId = null;
+
+                    // Restaurar botón original
+                    const submitBtn = taskForm.querySelector('button[type="submit"]');
+                    submitBtn.textContent = '➕ Agregar Tarea';
+                    submitBtn.style.background = 'linear-gradient(45deg, #4CAF50, #45a049)';
+
+                    cargarTareas();
+                    cargarCategorias();
+                } else {
+                    alert('Error al procesar la tarea');
+                }
+            } catch (error) {
+                alert('Error de conexión con el servidor');
+            }
+        });
+
+        // Buscar tareas
+        async function buscarTareas() {
+            const query = document.getElementById('searchInput').value.trim();
+
+            if (!query) {
+                alert('Ingresa un texto para buscar');
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_URL}/tareas/buscar?q=${encodeURIComponent(query)}`);
+                const data = await response.json();
+
+                if (response.ok) {
+                    mostrarTareas(data.tareas);
+                    actualizarEstadisticas(data.tareas);
+                } else {
+                    alert(data.error || 'Error al buscar tareas');
+                }
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        // Limpiar búsqueda
+        function limpiarBusqueda() {
+            document.getElementById('searchInput').value = '';
+            cargarTareas();
+        }
+
+        // Permitir buscar con Enter
+        document.getElementById('searchInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                buscarTareas();
+            }
+        });
+
+        // Cargar categorías para el datalist
+        async function cargarCategorias() {
+            try {
+                const response = await fetch(`${API_URL}/tareas/categorias`);
+                const data = await response.json();
+                const datalist = document.getElementById('categoriasList');
+                datalist.innerHTML = data.categorias.map(cat => `<option value="${cat.categoria}">`).join('');
+            } catch (error) {
+                console.error('Error cargando categorías:', error);
+            }
+        }
+
+        // Filtrar por prioridad
+        async function filtrarPorPrioridad(prioridad) {
+            try {
+                const response = await fetch(`${API_URL}/tareas/filtrar?prioridad=${prioridad}`);
+                const data = await response.json();
+                mostrarTareas(data.tareas);
+                actualizarEstadisticas(data.tareas);
+            } catch (error) {
+                alert('Error al filtrar tareas');
+            }
+        }
+
+        // Obtener tareas vencidas
+        async function obtenerTareasVencidas() {
+            try {
+                const response = await fetch(`${API_URL}/tareas/vencidas`);
+                const data = await response.json();
+                mostrarTareas(data.tareas);
+                actualizarEstadisticas(data.tareas);
+            } catch (error) {
+                alert('Error al obtener tareas vencidas');
+            }
+        }
+
+        // Obtener tareas próximas
+        async function obtenerTareasProximas() {
+            try {
+                const response = await fetch(`${API_URL}/tareas/proximas`);
+                const data = await response.json();
+                mostrarTareas(data.tareas);
+                actualizarEstadisticas(data.tareas);
+            } catch (error) {
+                alert('Error al obtener tareas próximas');
+            }
+        }
+
+        // Eliminar todas las tareas completadas
+        async function eliminarCompletadas() {
+            if (confirm('¿Estás seguro de que quieres eliminar TODAS las tareas completadas?')) {
+                try {
+                    const response = await fetch(`${API_URL}/tareas/completadas`, {
+                        method: 'DELETE'
+                    });
+                    const data = await response.json();
+                    alert(data.mensaje);
+                    cargarTareas();
+                } catch (error) {
+                    alert('Error al eliminar tareas completadas');
+                }
+            }
+        }
+
+        // Cargar categorías al inicio
+        document.addEventListener('DOMContentLoaded', () => {
+            cargarTareas();
+            cargarCategorias();
+        });
     </script>
 </body>
+
 </html>
