@@ -487,9 +487,9 @@
                         ${fechaLimite ? `<br><strong style="color: ${esVencida ? '#f44336' : '#4CAF50'}">📅 Fecha límite: ${fechaLimite.toLocaleDateString()} ${esVencida ? '(⚠️ Vencida)' : ''}</strong>` : ''}
                     </div>
                     <div class="task-actions">
-                        ${!tarea.completada ? `<button class="btn btn-success" onclick="completarTarea(${tarea.id})">✅ Completar</button>` : `<button class="btn btn-warning" onclick="marcarPendiente(${tarea.id})">↩️ Pendiente</button>`}
-                        <button class="btn btn-secondary" onclick="editarTarea(${tarea.id}, '${tarea.titulo.replace(/'/g, "\\'")}', '${tarea.descripcion.replace(/'/g, "\\'")}')">✏️ Editar</button>
-                        <button class="btn btn-danger" onclick="eliminarTarea(${tarea.id})">🗑 Eliminar</button>
+                        ${!tarea.completada ? `<button class="btn btn-success" onclick="completarTarea('${tarea._id}')">✅ Completar</button>` : `<button class="btn btn-warning" onclick="marcarPendiente('${tarea._id}')">↩️ Pendiente</button>`}
+                        <button class="btn btn-secondary" onclick="editarTarea('${tarea._id}', '${tarea.titulo.replace(/'/g, "\\'")}', '${tarea.descripcion.replace(/'/g, "\\'")}')">✏️ Editar</button>
+                        <button class="btn btn-danger" onclick="eliminarTarea('${tarea._id}')">🗑 Eliminar</button>
                     </div>
                 </div>
             `}).join('');

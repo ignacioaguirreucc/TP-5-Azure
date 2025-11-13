@@ -1,47 +1,42 @@
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from datetime import datetime
-import psycopg2
-from psycopg2.extras import RealDictCursor
+from pymongo import MongoClient
+from bson import ObjectId
 import os
 
 app = Flask(__name__)
 CORS(app)
 
-# Configuración de base de datos
-DB_CONFIG = {
-    'host': os.getenv('DB_HOST', 'localhost'),
-    'database': os.getenv('DB_NAME', 'tareas_db'),
-    'user': os.getenv('DB_USER', 'postgres'),
-    'password': os.getenv('DB_PASSWORD', 'root'),
-    'port': os.getenv('DB_PORT', '5432')
-}
+# Configuración de MongoDB
+MONGO_URI = os.getenv('MONGO_URI', 'mongodb://localhost:27017/')
+DB_NAME = os.getenv('DB_NAME', 'tareas_db')
 
-def get_db():
-    """Conexión a PostgreSQL"""
-    return psycopg2.connect(**DB_CONFIG)
+# Cliente de MongoDB
+client = MongoClient(MONGO_URI)
+db = client[DB_NAME]
+tareas_collection = db['tareas']
 
 def init_db():
-    """Crear tabla de tareas"""
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS tareas (
-            id SERIAL PRIMARY KEY,
-            titulo VARCHAR(255) NOT NULL,
-            descripcion TEXT,
-            completada BOOLEAN DEFAULT FALSE,
-            prioridad VARCHAR(10) DEFAULT 'media',
-            categoria VARCHAR(50),
-            fecha_limite DATE,
-            fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            fecha_completada TIMESTAMP
-        )
-    ''')
-    conn.commit()
-    cursor.close()
-    conn.close()
-    print("✅ Base de datos inicializada")
+    """Inicializar colección de MongoDB con índices"""
+    # Crear índices para mejorar performance
+    tareas_collection.create_index('fecha_creacion')
+    tareas_collection.create_index('prioridad')
+    tareas_collection.create_index('categoria')
+    tareas_collection.create_index('completada')
+    print("✅ Base de datos MongoDB inicializada")
+
+def serializar_tarea(tarea):
+    """Convertir ObjectId a string y fechas a ISO format"""
+    if tarea:
+        tarea['_id'] = str(tarea['_id'])
+        if 'fecha_creacion' in tarea and isinstance(tarea['fecha_creacion'], datetime):
+            tarea['fecha_creacion'] = tarea['fecha_creacion'].isoformat()
+        if 'fecha_completada' in tarea and isinstance(tarea['fecha_completada'], datetime):
+            tarea['fecha_completada'] = tarea['fecha_completada'].isoformat()
+        if 'fecha_limite' in tarea and isinstance(tarea['fecha_limite'], datetime):
+            tarea['fecha_limite'] = tarea['fecha_limite'].strftime('%Y-%m-%d')
+    return tarea
 
 @app.route('/')
 def servir_frontend():
@@ -73,13 +68,8 @@ def info_api():
 
 @app.route('/tareas', methods=['GET'])
 def obtener_tareas():
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    cursor.execute("SELECT * FROM tareas ORDER BY fecha_creacion DESC")
-    tareas = [formatear_tarea(dict(row)) for row in cursor.fetchall()]
-    
-    cursor.close()
-    conn.close()
+    tareas = list(tareas_collection.find().sort('fecha_creacion', -1))
+    tareas = [serializar_tarea(tarea) for tarea in tareas]
     
     return jsonify({
         "tareas": tareas,
@@ -93,198 +83,152 @@ def crear_tarea():
     if not datos or 'titulo' not in datos:
         return jsonify({"error": "El título es obligatorio"}), 400
     
-    titulo = datos['titulo']
-    descripcion = datos.get('descripcion', '')
     prioridad = datos.get('prioridad', 'media')
-    categoria = datos.get('categoria', '')
-    fecha_limite = datos.get('fecha_limite', None)
     
     # Validar prioridad
     if prioridad not in ['baja', 'media', 'alta']:
         return jsonify({"error": "Prioridad inválida. Debe ser: baja, media o alta"}), 400
     
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    cursor.execute(
-        """INSERT INTO tareas (titulo, descripcion, prioridad, categoria, fecha_limite) 
-           VALUES (%s, %s, %s, %s, %s) RETURNING *""",
-        (titulo, descripcion, prioridad, categoria, fecha_limite)
-    )
-    nueva_tarea = dict(cursor.fetchone())
-    conn.commit()
+    nueva_tarea = {
+        "titulo": datos['titulo'],
+        "descripcion": datos.get('descripcion', ''),
+        "prioridad": prioridad,
+        "categoria": datos.get('categoria', ''),
+        "completada": False,
+        "fecha_creacion": datetime.now(),
+        "fecha_completada": None
+    }
     
-    if nueva_tarea['fecha_creacion']:
-        nueva_tarea['fecha_creacion'] = nueva_tarea['fecha_creacion'].isoformat()
-    if nueva_tarea.get('fecha_limite'):
-        nueva_tarea['fecha_limite'] = str(nueva_tarea['fecha_limite'])
+    # Agregar fecha límite si existe
+    if datos.get('fecha_limite'):
+        try:
+            nueva_tarea['fecha_limite'] = datetime.strptime(datos['fecha_limite'], '%Y-%m-%d')
+        except:
+            return jsonify({"error": "Formato de fecha inválido. Use YYYY-MM-DD"}), 400
     
-    cursor.close()
-    conn.close()
+    resultado = tareas_collection.insert_one(nueva_tarea)
+    nueva_tarea['_id'] = str(resultado.inserted_id)
     
     return jsonify({
         "mensaje": "Tarea creada exitosamente",
-        "tarea": nueva_tarea
+        "tarea": serializar_tarea(nueva_tarea)
     }), 201
 
-@app.route('/tareas/<int:tarea_id>/completar', methods=['PUT'])
+@app.route('/tareas/<tarea_id>/completar', methods=['PUT'])
 def completar_tarea(tarea_id):
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    cursor.execute(
-        "UPDATE tareas SET completada = TRUE, fecha_completada = CURRENT_TIMESTAMP WHERE id = %s RETURNING *",
-        (tarea_id,)
-    )
-    
-    if cursor.rowcount == 0:
-        cursor.close()
-        conn.close()
-        return jsonify({"error": "Tarea no encontrada"}), 404
-    
-    tarea = dict(cursor.fetchone())
-    conn.commit()
-    
-    if tarea['fecha_creacion']:
-        tarea['fecha_creacion'] = tarea['fecha_creacion'].isoformat()
-    if tarea.get('fecha_completada'):
-        tarea['fecha_completada'] = tarea['fecha_completada'].isoformat()
-    
-    cursor.close()
-    conn.close()
-    
-    return jsonify({
-        "mensaje": "Tarea completada",
-        "tarea": tarea
-    })
+    try:
+        resultado = tareas_collection.find_one_and_update(
+            {"_id": ObjectId(tarea_id)},
+            {
+                "$set": {
+                    "completada": True,
+                    "fecha_completada": datetime.now()
+                }
+            },
+            return_document=True
+        )
+        
+        if not resultado:
+            return jsonify({"error": "Tarea no encontrada"}), 404
+        
+        return jsonify({
+            "mensaje": "Tarea completada",
+            "tarea": serializar_tarea(resultado)
+        })
+    except:
+        return jsonify({"error": "ID de tarea inválido"}), 400
 
-@app.route('/tareas/<int:tarea_id>', methods=['GET'])
+@app.route('/tareas/<tarea_id>', methods=['GET'])
 def obtener_tarea_por_id(tarea_id):
-    """Obtener una tarea específica por ID - Ideal para tests unitarios"""
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    cursor.execute("SELECT * FROM tareas WHERE id = %s", (tarea_id,))
-    tarea = cursor.fetchone()
-    
-    cursor.close()
-    conn.close()
-    
-    if not tarea:
-        return jsonify({"error": "Tarea no encontrada"}), 404
-    
-    tarea = dict(tarea)
-    if tarea['fecha_creacion']:
-        tarea['fecha_creacion'] = tarea['fecha_creacion'].isoformat()
-    if tarea.get('fecha_completada'):
-        tarea['fecha_completada'] = tarea['fecha_completada'].isoformat()
-    
-    return jsonify({"tarea": tarea})
+    """Obtener una tarea específica por ID"""
+    try:
+        tarea = tareas_collection.find_one({"_id": ObjectId(tarea_id)})
+        if not tarea:
+            return jsonify({"error": "Tarea no encontrada"}), 404
+        
+        return jsonify({"tarea": serializar_tarea(tarea)})
+    except:
+        return jsonify({"error": "ID de tarea inválido"}), 400
 
-@app.route('/tareas/<int:tarea_id>', methods=['PUT'])
+@app.route('/tareas/<tarea_id>', methods=['PUT'])
 def actualizar_tarea(tarea_id):
-    """Actualizar título y descripción de una tarea - Ideal para tests"""
+    """Actualizar título y descripción de una tarea"""
     datos = request.get_json()
     
     if not datos:
         return jsonify({"error": "No se enviaron datos"}), 400
     
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    
-    # Construir query dinámicamente según los campos enviados
-    campos = []
-    valores = []
+    campos_actualizar = {}
     
     if 'titulo' in datos:
-        campos.append("titulo = %s")
-        valores.append(datos['titulo'])
+        campos_actualizar['titulo'] = datos['titulo']
     
     if 'descripcion' in datos:
-        campos.append("descripcion = %s")
-        valores.append(datos['descripcion'])
+        campos_actualizar['descripcion'] = datos['descripcion']
     
-    if not campos:
-        cursor.close()
-        conn.close()
+    if not campos_actualizar:
         return jsonify({"error": "No hay campos para actualizar"}), 400
     
-    valores.append(tarea_id)
-    query = f"UPDATE tareas SET {', '.join(campos)} WHERE id = %s RETURNING *"
-    
-    cursor.execute(query, valores)
-    
-    if cursor.rowcount == 0:
-        cursor.close()
-        conn.close()
-        return jsonify({"error": "Tarea no encontrada"}), 404
-    
-    tarea = dict(cursor.fetchone())
-    conn.commit()
-    
-    if tarea['fecha_creacion']:
-        tarea['fecha_creacion'] = tarea['fecha_creacion'].isoformat()
-    if tarea.get('fecha_completada'):
-        tarea['fecha_completada'] = tarea['fecha_completada'].isoformat()
-    
-    cursor.close()
-    conn.close()
-    
-    return jsonify({
-        "mensaje": "Tarea actualizada exitosamente",
-        "tarea": tarea
-    })
+    try:
+        resultado = tareas_collection.find_one_and_update(
+            {"_id": ObjectId(tarea_id)},
+            {"$set": campos_actualizar},
+            return_document=True
+        )
+        
+        if not resultado:
+            return jsonify({"error": "Tarea no encontrada"}), 404
+        
+        return jsonify({
+            "mensaje": "Tarea actualizada exitosamente",
+            "tarea": serializar_tarea(resultado)
+        })
+    except:
+        return jsonify({"error": "ID de tarea inválido"}), 400
 
-@app.route('/tareas/<int:tarea_id>/descompletar', methods=['PUT'])
+@app.route('/tareas/<tarea_id>/descompletar', methods=['PUT'])
 def marcar_pendiente(tarea_id):
-    """Marcar una tarea como pendiente - Útil para tests de cambio de estado"""
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    cursor.execute(
-        "UPDATE tareas SET completada = FALSE, fecha_completada = NULL WHERE id = %s RETURNING *",
-        (tarea_id,)
-    )
-    
-    if cursor.rowcount == 0:
-        cursor.close()
-        conn.close()
-        return jsonify({"error": "Tarea no encontrada"}), 404
-    
-    tarea = dict(cursor.fetchone())
-    conn.commit()
-    
-    if tarea['fecha_creacion']:
-        tarea['fecha_creacion'] = tarea['fecha_creacion'].isoformat()
-    
-    cursor.close()
-    conn.close()
-    
-    return jsonify({
-        "mensaje": "Tarea marcada como pendiente",
-        "tarea": tarea
-    })
+    """Marcar una tarea como pendiente"""
+    try:
+        resultado = tareas_collection.find_one_and_update(
+            {"_id": ObjectId(tarea_id)},
+            {
+                "$set": {
+                    "completada": False,
+                    "fecha_completada": None
+                }
+            },
+            return_document=True
+        )
+        
+        if not resultado:
+            return jsonify({"error": "Tarea no encontrada"}), 404
+        
+        return jsonify({
+            "mensaje": "Tarea marcada como pendiente",
+            "tarea": serializar_tarea(resultado)
+        })
+    except:
+        return jsonify({"error": "ID de tarea inválido"}), 400
 
 @app.route('/tareas/buscar', methods=['GET'])
 def buscar_tareas():
-    """Buscar tareas por título o descripción - Ideal para tests de búsqueda"""
+    """Buscar tareas por título o descripción"""
     query = request.args.get('q', '')
     
     if not query:
         return jsonify({"error": "Parámetro 'q' es requerido"}), 400
     
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    cursor.execute(
-        "SELECT * FROM tareas WHERE titulo ILIKE %s OR descripcion ILIKE %s ORDER BY fecha_creacion DESC",
-        (f'%{query}%', f'%{query}%')
-    )
-    tareas = [dict(row) for row in cursor.fetchall()]
+    # Búsqueda con regex (case insensitive)
+    filtro = {
+        "$or": [
+            {"titulo": {"$regex": query, "$options": "i"}},
+            {"descripcion": {"$regex": query, "$options": "i"}}
+        ]
+    }
     
-    for tarea in tareas:
-        if tarea['fecha_creacion']:
-            tarea['fecha_creacion'] = tarea['fecha_creacion'].isoformat()
-        if tarea.get('fecha_completada'):
-            tarea['fecha_completada'] = tarea['fecha_completada'].isoformat()
-    
-    cursor.close()
-    conn.close()
+    tareas = list(tareas_collection.find(filtro).sort('fecha_creacion', -1))
+    tareas = [serializar_tarea(tarea) for tarea in tareas]
     
     return jsonify({
         "tareas": tareas,
@@ -294,24 +238,10 @@ def buscar_tareas():
 
 @app.route('/tareas/estadisticas', methods=['GET'])
 def obtener_estadisticas():
-    """Obtener estadísticas de tareas - Perfecta para tests de lógica de negocio"""
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    
-    # Total de tareas
-    cursor.execute("SELECT COUNT(*) as total FROM tareas")
-    total = cursor.fetchone()['total']
-    
-    # Tareas completadas
-    cursor.execute("SELECT COUNT(*) as completadas FROM tareas WHERE completada = TRUE")
-    completadas = cursor.fetchone()['completadas']
-    
-    # Tareas pendientes
-    cursor.execute("SELECT COUNT(*) as pendientes FROM tareas WHERE completada = FALSE")
-    pendientes = cursor.fetchone()['pendientes']
-    
-    cursor.close()
-    conn.close()
+    """Obtener estadísticas de tareas"""
+    total = tareas_collection.count_documents({})
+    completadas = tareas_collection.count_documents({"completada": True})
+    pendientes = tareas_collection.count_documents({"completada": False})
     
     porcentaje_completado = (completadas / total * 100) if total > 0 else 0
     
@@ -322,49 +252,26 @@ def obtener_estadisticas():
         "porcentaje_completado": round(porcentaje_completado, 2)
     })
 
-def formatear_tarea(tarea):
-    """Helper para formatear fechas de una tarea"""
-    if tarea.get('fecha_creacion'):
-        tarea['fecha_creacion'] = tarea['fecha_creacion'].isoformat()
-    if tarea.get('fecha_completada'):
-        tarea['fecha_completada'] = tarea['fecha_completada'].isoformat()
-    if tarea.get('fecha_limite'):
-        tarea['fecha_limite'] = str(tarea['fecha_limite'])
-    return tarea
-
 @app.route('/tareas/filtrar', methods=['GET'])
 def filtrar_tareas():
-    """Filtrar tareas por prioridad, categoría, estado - Ideal para tests complejos"""
+    """Filtrar tareas por prioridad, categoría, estado"""
     prioridad = request.args.get('prioridad', None)
     categoria = request.args.get('categoria', None)
     completada = request.args.get('completada', None)
     
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    
-    query = "SELECT * FROM tareas WHERE 1=1"
-    params = []
+    filtro = {}
     
     if prioridad:
-        query += " AND prioridad = %s"
-        params.append(prioridad)
+        filtro['prioridad'] = prioridad
     
     if categoria:
-        query += " AND categoria ILIKE %s"
-        params.append(f'%{categoria}%')
+        filtro['categoria'] = {"$regex": categoria, "$options": "i"}
     
     if completada is not None:
-        completada_bool = completada.lower() == 'true'
-        query += " AND completada = %s"
-        params.append(completada_bool)
+        filtro['completada'] = completada.lower() == 'true'
     
-    query += " ORDER BY fecha_creacion DESC"
-    
-    cursor.execute(query, params)
-    tareas = [formatear_tarea(dict(row)) for row in cursor.fetchall()]
-    
-    cursor.close()
-    conn.close()
+    tareas = list(tareas_collection.find(filtro).sort('fecha_creacion', -1))
+    tareas = [serializar_tarea(tarea) for tarea in tareas]
     
     return jsonify({
         "tareas": tareas,
@@ -379,18 +286,13 @@ def filtrar_tareas():
 @app.route('/tareas/vencidas', methods=['GET'])
 def obtener_tareas_vencidas():
     """Obtener tareas vencidas (fecha límite pasada y no completadas)"""
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    cursor.execute(
-        """SELECT * FROM tareas 
-           WHERE fecha_limite < CURRENT_DATE 
-           AND completada = FALSE 
-           ORDER BY fecha_limite ASC"""
-    )
-    tareas = [formatear_tarea(dict(row)) for row in cursor.fetchall()]
+    filtro = {
+        "fecha_limite": {"$lt": datetime.now()},
+        "completada": False
+    }
     
-    cursor.close()
-    conn.close()
+    tareas = list(tareas_collection.find(filtro).sort('fecha_limite', 1))
+    tareas = [serializar_tarea(tarea) for tarea in tareas]
     
     return jsonify({
         "tareas": tareas,
@@ -400,18 +302,20 @@ def obtener_tareas_vencidas():
 @app.route('/tareas/proximas', methods=['GET'])
 def obtener_tareas_proximas():
     """Obtener tareas con fecha límite en los próximos 7 días"""
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    cursor.execute(
-        """SELECT * FROM tareas 
-           WHERE fecha_limite BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '7 days'
-           AND completada = FALSE 
-           ORDER BY fecha_limite ASC"""
-    )
-    tareas = [formatear_tarea(dict(row)) for row in cursor.fetchall()]
+    from datetime import timedelta
+    hoy = datetime.now()
+    siete_dias = hoy + timedelta(days=7)
     
-    cursor.close()
-    conn.close()
+    filtro = {
+        "fecha_limite": {
+            "$gte": hoy,
+            "$lte": siete_dias
+        },
+        "completada": False
+    }
+    
+    tareas = list(tareas_collection.find(filtro).sort('fecha_limite', 1))
+    tareas = [serializar_tarea(tarea) for tarea in tareas]
     
     return jsonify({
         "tareas": tareas,
@@ -421,32 +325,29 @@ def obtener_tareas_proximas():
 @app.route('/tareas/categorias', methods=['GET'])
 def obtener_categorias():
     """Listar todas las categorías únicas con conteo de tareas"""
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    cursor.execute(
-        """SELECT categoria, COUNT(*) as total 
-           FROM tareas 
-           WHERE categoria IS NOT NULL AND categoria != '' 
-           GROUP BY categoria 
-           ORDER BY total DESC"""
-    )
-    categorias = [dict(row) for row in cursor.fetchall()]
+    pipeline = [
+        {"$match": {"categoria": {"$ne": ""}}},
+        {"$group": {
+            "_id": "$categoria",
+            "total": {"$sum": 1}
+        }},
+        {"$project": {
+            "_id": 0,
+            "categoria": "$_id",
+            "total": 1
+        }},
+        {"$sort": {"total": -1}}
+    ]
     
-    cursor.close()
-    conn.close()
+    categorias = list(tareas_collection.aggregate(pipeline))
     
     return jsonify({"categorias": categorias})
 
 @app.route('/tareas/exportar', methods=['GET'])
 def exportar_tareas():
     """Exportar todas las tareas en formato JSON completo"""
-    conn = get_db()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-    cursor.execute("SELECT * FROM tareas ORDER BY fecha_creacion DESC")
-    tareas = [formatear_tarea(dict(row)) for row in cursor.fetchall()]
-    
-    cursor.close()
-    conn.close()
+    tareas = list(tareas_collection.find().sort('fecha_creacion', -1))
+    tareas = [serializar_tarea(tarea) for tarea in tareas]
     
     return jsonify({
         "tareas": tareas,
@@ -456,40 +357,29 @@ def exportar_tareas():
 
 @app.route('/tareas/completadas', methods=['DELETE'])
 def eliminar_completadas():
-    """Eliminar todas las tareas completadas - Útil para limpieza"""
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM tareas WHERE completada = TRUE")
-    cantidad = cursor.rowcount
-    conn.commit()
-    
-    cursor.close()
-    conn.close()
+    """Eliminar todas las tareas completadas"""
+    resultado = tareas_collection.delete_many({"completada": True})
     
     return jsonify({
-        "mensaje": f"{cantidad} tarea(s) completada(s) eliminada(s)",
-        "cantidad": cantidad
+        "mensaje": f"{resultado.deleted_count} tarea(s) completada(s) eliminada(s)",
+        "cantidad": resultado.deleted_count
     })
 
-@app.route('/tareas/<int:tarea_id>', methods=['DELETE'])
+@app.route('/tareas/<tarea_id>', methods=['DELETE'])
 def eliminar_tarea(tarea_id):
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM tareas WHERE id = %s", (tarea_id,))
-    
-    if cursor.rowcount > 0:
-        conn.commit()
-        cursor.close()
-        conn.close()
-        return jsonify({"mensaje": "Tarea eliminada exitosamente"})
-    else:
-        cursor.close()
-        conn.close()
-        return jsonify({"error": "Tarea no encontrada"}), 404
+    try:
+        resultado = tareas_collection.delete_one({"_id": ObjectId(tarea_id)})
+        
+        if resultado.deleted_count > 0:
+            return jsonify({"mensaje": "Tarea eliminada exitosamente"})
+        else:
+            return jsonify({"error": "Tarea no encontrada"}), 404
+    except:
+        return jsonify({"error": "ID de tarea inválido"}), 400
 
 if __name__ == '__main__':
     print("🚀 Iniciando Gestor de Tareas...")
-    print("💾 Base de datos: PostgreSQL")
+    print("💾 Base de datos: MongoDB")
     print("🌐 Frontend: http://localhost:5000")
     
     init_db()
