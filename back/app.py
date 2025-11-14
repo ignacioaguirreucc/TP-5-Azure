@@ -5,6 +5,7 @@ from pymongo import MongoClient
 from bson import ObjectId
 import os
 
+
 app = Flask(__name__)
 CORS(app)
 
@@ -43,12 +44,17 @@ def serializar_tarea(tarea):
 
 @app.route('/')
 def servir_frontend():
-    """Servir el frontend - ajustado para Azure"""
+    """Servir el frontend (intenta carpeta de desarrollo y luego raíz para despliegue)"""
+    # Intento 1: carpeta de desarrollo ../front
     try:
-        # En Azure, los archivos están en el mismo nivel
+        return send_from_directory('../front', 'index.html')
+    except Exception:
+        pass
+
+    # Intento 2: raíz del paquete (útil en despliegues como Azure)
+    try:
         return send_from_directory('.', 'index.html')
-    except:
-        # Si no encuentra el archivo, devolver mensaje
+    except Exception:
         return jsonify({
             "mensaje": "Frontend no disponible",
             "api": "/api"
