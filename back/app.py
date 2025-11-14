@@ -21,14 +21,14 @@ tareas_collection = db['tareas']
 def init_db():
     """Inicializar colección de MongoDB con índices"""
     try:
+        # Crear índices para mejorar performance
         tareas_collection.create_index('fecha_creacion')
         tareas_collection.create_index('prioridad')
         tareas_collection.create_index('categoria')
         tareas_collection.create_index('completada')
         print("✅ Base de datos MongoDB inicializada")
     except Exception as e:
-        print("⚠ No se pudo conectar a MongoDB:", e)
-
+        print(f"⚠️  Error inicializando DB: {e}")
 
 def serializar_tarea(tarea):
     """Convertir ObjectId a string y fechas a ISO format"""
@@ -44,12 +44,17 @@ def serializar_tarea(tarea):
 
 @app.route('/')
 def servir_frontend():
-    """Servir el frontend desde la carpeta front."""
+    """Servir el frontend (intenta carpeta de desarrollo y luego raíz para despliegue)"""
+    # Intento 1: carpeta de desarrollo ../front
     try:
-        # Desarrollo local: carpeta front
         return send_from_directory('../front', 'index.html')
     except Exception:
-        # Fallback: si no encuentra el archivo
+        pass
+
+    # Intento 2: raíz del paquete (útil en despliegues como Azure)
+    try:
+        return send_from_directory('.', 'index.html')
+    except Exception:
         return jsonify({
             "mensaje": "Frontend no disponible",
             "api": "/api"
@@ -60,6 +65,7 @@ def info_api():
     return jsonify({
         "mensaje": "🚀 API de Tareas funcionando!",
         "version": "2.0",
+        "database": "MongoDB",
         "endpoints": {
             "GET /tareas": "Ver todas las tareas",
             "GET /tareas/<id>": "Obtener una tarea por ID",
