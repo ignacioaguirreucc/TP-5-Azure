@@ -5,6 +5,7 @@ from pymongo import MongoClient
 from bson import ObjectId
 import os
 
+
 app = Flask(__name__)
 CORS(app)
 
@@ -19,12 +20,15 @@ tareas_collection = db['tareas']
 
 def init_db():
     """Inicializar colección de MongoDB con índices"""
-    # Crear índices para mejorar performance
-    tareas_collection.create_index('fecha_creacion')
-    tareas_collection.create_index('prioridad')
-    tareas_collection.create_index('categoria')
-    tareas_collection.create_index('completada')
-    print("✅ Base de datos MongoDB inicializada")
+    try:
+        tareas_collection.create_index('fecha_creacion')
+        tareas_collection.create_index('prioridad')
+        tareas_collection.create_index('categoria')
+        tareas_collection.create_index('completada')
+        print("✅ Base de datos MongoDB inicializada")
+    except Exception as e:
+        print("⚠ No se pudo conectar a MongoDB:", e)
+
 
 def serializar_tarea(tarea):
     """Convertir ObjectId a string y fechas a ISO format"""
@@ -40,7 +44,16 @@ def serializar_tarea(tarea):
 
 @app.route('/')
 def servir_frontend():
-    return send_from_directory('../front', 'index.html')
+    """Servir el frontend desde la carpeta front."""
+    try:
+        # Desarrollo local: carpeta front
+        return send_from_directory('../front', 'index.html')
+    except Exception:
+        # Fallback: si no encuentra el archivo
+        return jsonify({
+            "mensaje": "Frontend no disponible",
+            "api": "/api"
+        })
 
 @app.route('/api')
 def info_api():
